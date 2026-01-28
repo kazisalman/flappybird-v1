@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Flappy Bird</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #1a1a1a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: sans-serif;
+        }
+
+        canvas {
+            background: linear-gradient(#4ec0ca, #70c5ce);
+            display: block;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="gameCanvas" width="360" height="640"></canvas>
+    <script>
+        const WIDTH = 360;
+        const HEIGHT = 640;
+        const GRAVITY = 1600;
+        const JUMP = -450;
+        const MAX_FALL = 1000;
+        const BIRD_RAD = 18; // Slightly larger for the bird icon
+        const BIRD_X = 80;
+        const PIPE_W = 60;
+        const GAP = 170;
+        const PIPE_V = 200;
+        const SPAWN = 280;
+        const MIN_H = 100;
+        const MAX_H = HEIGHT - GAP - MIN_H;
+        const COUNT = 3;
+        const S_START = 0;
+        const S_PLAY = 1;
+        const S_OVER = 2;
+        const C_BIRD = '#f4d03f';
+        const C_PIPE = '#27ae60';
+        const C_TEXT = '#ffffff';
+        const C_VOID = 'rgba(0, 0, 0, 0.5)';
+        const F_SCORE = 'bold 40px Arial';
+        const F_MSG = '18px Arial';
+        const M_START = 'TAP TO START';
+        const M_OVER = 'GAME OVER - TAP TO RESTART';
+        const PI2 = Math.PI * 2;
+        const DT_LIM = 0.1;
+        const ZERO = 0;
+        const HALF = 0.5;
+        const SCORE_Y = 80;
+
+        // High-definition Bird SVG
+        const birdSvg = `<svg width="40" height="30" viewBox="0 0 40 30" xmlns="http://www.w3.org/2000/svg">
+            <path d="M10 15 Q 10 5, 25 5 Q 35 5, 35 15 Q 35 25, 25 25 Q 10 25, 10 15" fill="#f4d03f" stroke="#e67e22" stroke-width="2"/>
+            <circle cx="28" cy="12" r="3" fill="white"/>
+            <circle cx="29" cy="12" r="1.5" fill="black"/>
+            <path d="M35 15 L 40 12 L 35 10 Z" fill="#e67e22"/>
+            <path d="M5 15 L 12 10 L 12 20 Z" fill="#f1c40f" stroke="#e67e22" stroke-width="1.5"/>
+            <path d="M18 18 Q 22 22, 26 18" fill="none" stroke="#e67e22" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>`;
+
+        const Game = {
+            canvas: document.getElementById('gameCanvas'),
+            ctx: null,
+            state: S_START,
+            bird: { y: HEIGHT * HALF, v: ZERO },
+            pipes: [],
+            score: ZERO,
+            last: ZERO,
+            birdImg: null,
+
+            init() {
+                this.ctx = this.canvas.getContext('2d');
+
+                // Create bird image from SVG
+                const img = new Image();
+                const svgBlob = new Blob([birdSvg], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(svgBlob);
+                img.onload = () => {
+                    this.birdImg = img;
+                    URL.revokeObjectURL(url);
+                };
+                img.src = url;
+
+                const onInput = (e) => {
+                    if (e.type === 'keydown' && e.code !== 'Space') return;
+                    if (e.type === 'touchstart') e.preventDefault();
+                    this.handleInput();
+                };
+                window.addEventListener('keydown', onInput);
+                window.addEventListener('mousedown', onInput);
+                window.addEventListener('touchstart', onInput, { passive: false });
+                this.reset();
+                requestAnimationFrame((t) => this.loop(t));
+            },
+
+            reset() {
+                this.bird.y = HEIGHT * HALF;
+                this.bird.v = ZERO;
+                this.pipes = [];
+                for (let i = ZERO; i < COUNT; i++) {
+                    this.pipes.push({ x: WIDTH + (i * SPAWN), y: this.rand(), hit: false });
+                }
+                this.score = ZERO;
+                this.state = S_START;
+                this.last = ZERO;
+            },
+
+            rand() {
+                return Math.floor(Math.random() * (MAX_H - MIN_H)) + MIN_H;
+            },
+
+            handleInput() {
+                if (this.state === S_START) {
+                    this.state = S_PLAY;
+                    this.bird.v = JUMP;
+                } else if (this.state === S_PLAY) {
+                    this.bird.v = JUMP;
+                } else if (this.state === S_OVER) {
+                    this.reset();
+                }
+            },
+
+            update(dt) {
+                if (this.state !== S_PLAY) return;
+
+                this.bird.v += GRAVITY * dt;
+                if (this.bird.v > MAX_FALL) this.bird.v = MAX_FALL;
+                this.bird.y += this.bird.v * dt;
+
+                if (this.bird.y - BIRD_RAD < ZERO || this.bird.y + BIRD_RAD > HEIGHT) {
+                    this.state = S_OVER;
+                }
+
+                let far = ZERO;
+                for (let i = ZERO; i < this.pipes.length; i++) {
+                    if (this.pipes[i].x > far) far = this.pipes[i].x;
+                }
+
+                for (let i = ZERO; i < this.pipes.length; i++) {
+                    const p = this.pipes[i];
+                    p.x -= PIPE_V * dt;
+
+                    if (p.x + PIPE_W < ZERO) {
+                        p.x = far + SPAWN;
+                        p.y = this.rand();
+                        p.hit = false;
+                        far = p.x;
+                    }
+
+                    if (!p.hit && BIRD_X > p.x + PIPE_W) {
+                        this.score++;
+                        p.hit = true;
+                    }
+
+                    if (BIRD_X + BIRD_RAD > p.x && BIRD_X - BIRD_RAD < p.x + PIPE_W) {
+                        if (this.bird.y - BIRD_RAD < p.y || this.bird.y + BIRD_RAD > p.y + GAP) {
+                            this.state = S_OVER;
+                        }
+                    }
+                }
+            },
+
+            render() {
+                this.ctx.clearRect(ZERO, ZERO, WIDTH, HEIGHT);
+
+                this.ctx.fillStyle = C_PIPE;
+                for (let i = ZERO; i < this.pipes.length; i++) {
+                    const p = this.pipes[i];
+                    this.ctx.fillRect(p.x, ZERO, PIPE_W, p.y);
+                    this.ctx.fillRect(p.x, p.y + GAP, PIPE_W, HEIGHT - (p.y + GAP));
+                }
+
+                if (this.birdImg) {
+                    this.ctx.save();
+                    this.ctx.translate(BIRD_X, this.bird.y);
+                    // Rotate based on velocity for more "HD" feel
+                    const rot = Math.min(Math.PI / 4, Math.max(-Math.PI / 4, this.bird.v / 1000));
+                    this.ctx.rotate(rot);
+                    this.ctx.drawImage(this.birdImg, -20, -15, 40, 30);
+                    this.ctx.restore();
+                } else {
+                    this.ctx.fillStyle = C_BIRD;
+                    this.ctx.beginPath();
+                    this.ctx.arc(BIRD_X, this.bird.y, BIRD_RAD, ZERO, PI2);
+                    this.ctx.fill();
+                }
+
+                this.ctx.fillStyle = C_TEXT;
+                this.ctx.font = F_SCORE;
+                this.ctx.textAlign = 'center';
+                this.ctx.fillText(this.score, WIDTH * HALF, SCORE_Y);
+
+                if (this.state !== S_PLAY) {
+                    this.ctx.fillStyle = C_VOID;
+                    this.ctx.fillRect(ZERO, ZERO, WIDTH, HEIGHT);
+                    this.ctx.fillStyle = C_TEXT;
+                    this.ctx.font = F_MSG;
+                    const txt = this.state === S_START ? M_START : M_OVER;
+                    this.ctx.fillText(txt, WIDTH * HALF, HEIGHT * HALF);
+                }
+            },
+
+            loop(t) {
+                if (!this.last) this.last = t;
+                const dt = Math.min((t - this.last) / 1000, DT_LIM);
+                this.last = t;
+                this.update(dt);
+                this.render();
+                requestAnimationFrame((n) => this.loop(n));
+            }
+        };
+
+        Game.init();
+    </script>
+</body>
+
+</html>
